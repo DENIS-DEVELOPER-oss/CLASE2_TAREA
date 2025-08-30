@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>API Docs — ETL</title>
+  <style>
+    body { font-family: system-ui, Arial, sans-serif; max-width: 860px; margin: 40px auto; color:#eee; background:#0b0d12;}
+    code, pre { background: #11151d; padding: 10px; border-radius: 8px; display:block; color:#d7e6ff;}
+    .endpoint { border-left: 4px solid #6ea8fe; padding-left: 12px; margin: 24px 0; }
+    a { color:#6ea8fe; text-decoration:none; }
+    h1 { color:#6ea8fe }
+  </style>
+</head>
+<body>
+  <h1>API — Ingesta y Consulta</h1>
+  <p><a href="/upload">← Volver a Ingesta Batch</a></p>
+
+  <div class="endpoint">
+    <h3>POST /api/ventas</h3>
+    <p>Ingesta de registros (JSON) a <b>stg_ventas</b>.</p>
+    <pre>{
+  "id_carga": "lote_001",
+  "fecha_venta": "2024-06-30",
+  "cliente_email": "cliente10@email.com",
+  "cliente_nombre": "CLIENTE 10",
+  "producto_nombre": "ABRIGOS BABY ALPACA NEGRO - M",
+  "empleado_nombre": "JUAN QUISPE",
+  "cantidad": 2,
+  "precio_unit": 1200,
+  "descuento": 100,
+  "metodo_pago": "Yape",
+  "canal_venta": "Online"
+}</pre>
+  </div>
+
+  <div class="endpoint">
+    <h3>POST /api/etl/run</h3>
+    <p>Ejecuta el procedure para mover datos de <code>stg_ventas</code> → <code>fact_ventas</code>.</p>
+    <pre>curl -X POST http://localhost:8000/api/etl/run</pre>
+  </div>
+
+  <div class="endpoint">
+    <h3>GET /api/resumen</h3>
+    <p>Consulta la vista <code>vw_resumen_diario</code> por rango de fechas.</p>
+    <pre>curl "http://localhost:8000/api/resumen?desde=2024-01-01&hasta=2024-12-31"</pre>
+  </div>
+</body>
+</html>

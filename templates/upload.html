@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Ingesta Batch • DW Ventas</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+    :root{
+      --bg:#0b0d12; --card:#11151d; --muted:#8ea0b5; --text:#eaf2ff; --brand:#6ea8fe; --ok:#2ecc71; --err:#ff6b6b;
+      --border:#1f2632; --shadow:0 10px 30px rgba(0,0,0,.35);
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0; padding:32px 20px; font-family:ui-sans-serif,system-ui,Segoe UI,Roboto,Arial; color:var(--text); background:radial-gradient(1200px 600px at 20% -10%,#1b2230 0,#0b0d12 40%);
+      min-height:100vh; display:flex; align-items:flex-start; justify-content:center;
+    }
+    .container{width:100%; max-width:980px}
+    header{display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:24px}
+    .title{display:flex; align-items:center; gap:12px}
+    .logo{width:38px; height:38px; border-radius:10px; background:linear-gradient(135deg,#6ea8fe,#b388ff); box-shadow:var(--shadow)}
+    h1{margin:0; font-size:22px; letter-spacing:.2px}
+    .links a{color:var(--brand); text-decoration:none; font-weight:600}
+    .grid{display:grid; grid-template-columns:1.2fr .8fr; gap:18px}
+    @media (max-width:900px){.grid{grid-template-columns:1fr}}
+    .card{
+      background:var(--card); border:1px solid var(--border); border-radius:16px; padding:20px; box-shadow:var(--shadow)
+    }
+    .card h2{margin:4px 0 14px; font-size:18px}
+    label{display:block; margin:10px 0 6px; color:var(--muted); font-size:14px}
+    input[type="text"]{
+      width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--border); background:#0e131b; color:var(--text); outline:none
+    }
+    .dropzone{
+      border:1.5px dashed #2b3342; background:#0c121a; border-radius:14px; padding:18px; text-align:center; transition:.2s;
+    }
+    .dropzone.drag{border-color:var(--brand); background:#0e1a28}
+    .dropzone small{color:var(--muted)}
+    .hidden{display:none}
+    .row{display:flex; gap:12px; align-items:center; flex-wrap:wrap}
+    .btn{
+      cursor:pointer; border:0; border-radius:12px; padding:10px 16px; background:var(--brand); color:#071120; font-weight:700;
+      box-shadow:0 10px 30px rgba(110,168,254,.25); transition:transform .04s ease;
+    }
+    .btn:active{transform:translateY(1px)}
+    .btn.secondary{background:#1e2736; color:var(--text)}
+    .muted{color:var(--muted); font-size:13px}
+    .alert{padding:12px 14px; border-radius:12px; margin-bottom:12px; border:1px solid transparent}
+    .alert.ok{background:rgba(46,204,113,.12); border-color:#2ecc71; color:#b6f3cd}
+    .alert.err{background:rgba(255,107,107,.12); border-color:#ff6b6b; color:#ffc7c7}
+    .progress{height:8px; border-radius:6px; background:#121825; overflow:hidden; border:1px solid var(--border); margin-top:10px}
+    .bar{height:100%; width:0%; background:linear-gradient(90deg,#6ea8fe,#b388ff)}
+    pre{background:#0e141d; border:1px solid var(--border); border-radius:12px; padding:12px; overflow:auto}
+    .kbd{background:#0e141d; border:1px solid var(--border); padding:1px 6px; border-radius:6px}
+    ul{margin:10px 0 0 18px; color:var(--muted)}
+    code{color:#d7e6ff}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="title">
+        <div class="logo"></div>
+        <div>
+          <h1>Ingesta Batch (CSV/XLSX → <code>stg_ventas</code>)</h1>
+          <div class="muted">Carga masiva ≥ 10,000 filas con validación y arrastrar/soltar</div>
+        </div>
+      </div>
+      <div class="links">
+        <a href="/api">API Docs</a> · <a href="/ping-db" target="_blank">Ping DB</a>
+      </div>
+    </header>
+
+    <div class="grid">
+      <!-- Formulario -->
+      <section class="card">
+        <h2>Subir archivo</h2>
+
+        {% if ok %}
+          <div class="alert ok">Carga exitosa: <b>{{ filas }}</b> filas insertadas (id_carga: <b>{{ id_carga }}</b>).</div>
+        {% endif %}
+        {% if error %}
+          <div class="alert err">{{ error }}</div>
+        {% endif %}
+
+        <form id="formUpload" action="/upload" method="post" enctype="multipart/form-data">
+          <label for="id_carga">ID de carga <span class="muted">(sin espacios, ej. <span class="kbd">lote_2024_01</span>)</span></label>
+          <input id="id_carga" name="id_carga" placeholder="lote_2024_01" pattern="[A-Za-z0-9_\-]{3,40}" required>
+
+          <label for="file">Archivo (CSV o XLSX)</label>
+          <div id="drop" class="dropzone">
+            <input id="file" name="file" type="file" class="hidden" accept=".csv,.xls,.xlsx" required>
+            <div id="dzText">
+              Arrastra y suelta aquí tu archivo<br>
+              <small>o haz clic para seleccionar</small>
+            </div>
+            <div id="dzInfo" class="hidden muted"></div>
+          </div>
+
+          <div class="row">
+            <button class="btn" type="submit">Subir data</button>
+            <button class="btn secondary" type="button" id="btnClear">Limpiar</button>
+            <span class="muted" id="hint">Tamaño máx. recomendado: 50&nbsp;MB</span>
+          </div>
+
+          <div class="progress hidden" id="prog"><div class="bar" id="bar"></div></div>
+        </form>
+      </section>
+
+      <!-- Ayuda / Especificación -->
+      <aside class="card">
+        <h2>Especificación</h2>
+        <p class="muted">Cabeceras esperadas (orden libre):</p>
+        <pre>id_carga, fecha_venta, cliente_email, cliente_nombre, producto_nombre,
+empleado_nombre, cantidad, precio_unit, descuento, metodo_pago, canal_venta</pre>
+        <p class="muted">Alias aceptados (se renombran automáticamente):</p>
+        <ul>
+          <li><code>fecha</code> → <code>fecha_venta</code></li>
+          <li><code>cliente</code> → <code>cliente_nombre</code></li>
+          <li><code>producto</code> → <code>producto_nombre</code></li>
+          <li><code>empleado</code> → <code>empleado_nombre</code></li>
+          <li><code>precio</code> → <code>precio_unit</code></li>
+        </ul>
+        <p class="muted">Luego ejecuta el ETL:</p>
+        <pre>curl -X POST http://localhost:8000/api/etl/run</pre>
+        <p class="muted">Y consulta el resumen:</p>
+        <pre>curl "http://localhost:8000/api/resumen?desde=2024-01-01&hasta=2024-12-31"</pre>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    // ------- Drag & Drop + validaciones -------
+    const drop = document.getElementById('drop');
+    const fileInput = document.getElementById('file');
+    const dzText = document.getElementById('dzText');
+    const dzInfo = document.getElementById('dzInfo');
+    const form = document.getElementById('formUpload');
+    const bar = document.getElementById('bar');
+    const prog = document.getElementById('prog');
+    const btnClear = document.getElementById('btnClear');
+    const MAX_MB = 50;
+
+    function fmtBytes(b){
+      const u=['B','KB','MB','GB']; let i=0; while(b>1024 && i<u.length-1){b/=1024;i++} return b.toFixed(1)+' '+u[i];
+    }
+
+    drop.addEventListener('click',()=> fileInput.click());
+    ['dragenter','dragover'].forEach(ev=> drop.addEventListener(ev, e=>{ e.preventDefault(); e.stopPropagation(); drop.classList.add('drag'); }));
+    ['dragleave','drop'].forEach(ev=> drop.addEventListener(ev, e=>{ e.preventDefault(); e.stopPropagation(); drop.classList.remove('drag'); }));
+    drop.addEventListener('drop', e=>{
+      const f=e.dataTransfer.files[0]; if(!f) return;
+      fileInput.files = e.dataTransfer.files;
+      showFileInfo(f);
+    });
+    fileInput.addEventListener('change', e=>{
+      const f=e.target.files[0]; if(!f) return; showFileInfo(f);
+    });
+
+    function showFileInfo(f){
+      const okExt = /\.(csv|xls|xlsx)$/i.test(f.name);
+      const okSize = f.size <= MAX_MB*1024*1024;
+      dzText.classList.toggle('hidden', true);
+      dzInfo.classList.toggle('hidden', false);
+      dzInfo.innerHTML = (okExt && okSize)
+        ? `<b>${f.name}</b> · ${fmtBytes(f.size)}`
+        : `Archivo inválido. Use CSV/XLSX y ≤ ${MAX_MB} MB`;
+    }
+
+    btnClear.addEventListener('click', ()=>{
+      fileInput.value = ""; dzInfo.classList.add('hidden'); dzText.classList.remove('hidden');
+      form.reset(); bar.style.width='0%'; prog.classList.add('hidden');
+    });
+
+    // Progreso (simulado en cliente)
+    form.addEventListener('submit', ()=>{
+      prog.classList.remove('hidden');
+      let p=0; const t=setInterval(()=>{ p=Math.min(p+7, 95); bar.style.width=p+'%'; if(p===95) clearInterval(t); }, 120);
+    });
+  </script>
+</body>
+</html>

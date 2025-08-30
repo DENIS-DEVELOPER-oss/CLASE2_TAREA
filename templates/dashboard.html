@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Dashboard tiempo real — DW Ventas</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root{--bg:#0b0d12;--panel:#11151d;--muted:#92a2b8;--text:#eaf2ff;--border:#1f2632}
+    body{margin:0;padding:24px;font-family:ui-sans-serif,system-ui,Segoe UI,Roboto,Arial;background:#0b0d12;color:#eaf2ff}
+    .wrap{max-width:1200px;margin:auto}
+    header{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px}
+    .controls{display:flex;gap:10px;flex-wrap:wrap}
+    .panel{background:#11151d;border:1px solid var(--border);border-radius:14px;padding:14px}
+    input, button{border-radius:10px;border:1px solid var(--border);background:#0e141d;color:#eaf2ff;padding:8px 10px}
+    button{cursor:pointer}
+    .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:12px 0}
+    .kpi{background:#11151d;border:1px solid var(--border);border-radius:14px;padding:14px}
+    .kpi h3{margin:0 0 6px;font-size:13px;color:#92a2b8}
+    .kpi b{font-size:20px}
+    .grid{display:grid;grid-template-columns:1.2fr .8fr;gap:14px}
+    @media (max-width:1000px){.grid{grid-template-columns:1fr}}
+    canvas{width:100%!important;height:360px!important}
+    .muted{color:#92a2b8}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1 style="margin:0;font-size:22px">Dashboard en tiempo real</h1>
+      <div class="controls panel">
+        <label>Desde <input type="date" id="dDesde" value="{{ default_from }}"></label>
+        <label>Hasta <input type="date" id="dHasta" value="{{ default_to }}"></label>
+        <button id="btnRefresh">Actualizar</button>
+        <label class="muted">Auto: <select id="interval">
+          <option value="0">OFF</option>
+          <option value="5">5s</option>
+          <option value="10" selected>10s</option>
+          <option value="30">30s</option>
+        </select></label>
+      </div>
+    </header>
+
+    <section class="kpis">
+      <div class="kpi"><h3>Rango — Ventas</h3><b id="k_r_v">$0</b><div class="muted" id="k_r_u">0 uds</div></div>
+      <div class="kpi"><h3>Hoy</h3><b id="k_h_v">$0</b><div class="muted" id="k_h_u">0 uds</div></div>
+      <div class="kpi"><h3>Últimos 7 días</h3><b id="k_7_v">$0</b><div class="muted" id="k_7_u">0 uds</div></div>
+      <div class="kpi"><h3>Mes actual</h3><b id="k_m_v">$0</b><div class="muted" id="k_m_u">0 uds</div></div>
+    </section>
+
+    <section class="grid">
+      <div class="panel">
+        <h3 style="margin:0 0 8px" class="muted">Ventas & Utilidad por día</h3>
+        <canvas id="chartLine"></canvas>
+      </div>
+      <div class="panel">
+        <h3 style="margin:0 0 8px" class="muted">Ventas por método de pago</h3>
+        <canvas id="chartPie"></canvas>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const fmtMoney = n => new Intl.NumberFormat('es-PE',{style:'currency',currency:'PEN',maximumFractionDigits:0}).format(n||0);
+    const fmtInt   = n => new Intl.NumberFormat('es-PE').format(n||0);
+
+    const dDesde = document.getElementById('dDesde');
+    const dHasta = document.getElementById('dHasta');
+    const btnRefresh = document.getElementById('btnRefresh');
+    const intervalSel = document.getElementById('interval');
+
+    let lineChart, pieChart, timer=null;
+
+    async function j(url){ const r = await fetch(url); return r.json(); }
+
+    async function loadSummary(){
+      const jn = await j(`/dashboard/api/summary?desde=${dDesde.value}&hasta=${dHasta.value}`);
+      document.getElementById('k_r_v').textContent = fmtMoney(jn.rango.ventas);
+      document.getElementById('k_r_u').textContent = `${fmtInt(jn.rango.unidades)} uds`;
+      document.getElementById('k_h_v').textContent = fmtMoney(jn.hoy.ventas);
+      document.getElementById('k_h_u').textContent = `${fmtInt(jn.hoy.unidades)} uds`;
+      document.getElementById('k_7_v').textContent = fmtMoney(jn.ult7d.ventas);
+      document.getElementById('k_7_u').textContent = `${fmtInt(jn.ult7d.unidades)} uds`;
+      document.getElementById('k_m_v').textContent = fmtMoney(jn.mes.ventas);
+      document.getElementById('k_m_u').textContent = `${fmtInt(jn.mes.unidades)} uds`;
+    }
+
+    async function loadSeries(){
+      const s = await j(`/dashboard/api/series?desde=${dDesde.value}&hasta=${dHasta.value}`);
+      const ctx = document.getElementById('chartLine').getContext('2d');
+      const data = {
+        labels: s.labels,
+        datasets: [
+          {label:'Ventas (S/.)', data: s.ventas, yAxisID:'y'},
+          {label:'Utilidad (S/.)', data: s.utilidad, yAxisID:'y'},
+          {label:'Unidades', data: s.unidades, yAxisID:'y2'}
+        ]
+      };
+      const opt = {
+        responsive:true,
+        interaction:{mode:'index',intersect:false},
+        stacked:false,
+        scales:{ y:{type:'linear',position:'left'},
+                 y2:{type:'linear',position:'right',grid:{drawOnChartArea:false}} }
+      };
+      if(lineChart){ lineChart.data=data; lineChart.update(); }
+      else { lineChart = new Chart(ctx, {type:'line', data, options:opt}); }
+    }
+
+    async function loadByMethod(){
+      const m = await j(`/dashboard/api/by-method?desde=${dDesde.value}&hasta=${dHasta.value}`);
+      const ctx = document.getElementById('chartPie').getContext('2d');
+      const data = {labels: m.labels, datasets: [{data: m.ventas}]};
+      if(pieChart){ pieChart.data=data; pieChart.update(); }
+      else { pieChart = new Chart(ctx, {type:'doughnut', data}); }
+    }
+
+    async function refreshAll(){ await Promise.all([loadSummary(), loadSeries(), loadByMethod()]); }
+
+    btnRefresh.addEventListener('click', refreshAll);
+    intervalSel.addEventListener('change', ()=>{
+      if(timer) clearInterval(timer);
+      const s = +intervalSel.value;
+      if(s>0) timer = setInterval(refreshAll, s*1000);
+    });
+
+    refreshAll();
+    intervalSel.dispatchEvent(new Event('change'));
+  </script>
+</body>
+</html>
